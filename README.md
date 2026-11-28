@@ -124,7 +124,7 @@ The TFT uses SPI. The ESP32-CAM shares SPI pins with the SD card slot, so the CS
 
 > The pin numbers above must match your `User_Setup.h` file inside the TFT_eSPI library. See the Software Setup section for details.
 
-> GPIO 4 stays connected to the onboard flash LED, so nothing on the board needs to be modified. The firmware turns the flash on while a photo is captured and keeps it on for the whole video recording.
+> The firmware turns the flash on while a photo is captured and keeps it on for the whole video recording.
 
 ### Button
 
