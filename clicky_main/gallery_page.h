@@ -1,7 +1,3 @@
-// gallery_page.h  -  replacement for the HTML_PAGE block in the CLICKY sketch.
-// Delete the old "static const char HTML_PAGE[] PROGMEM = R"rawhtml( ... )rawhtml";" block from the .ino
-// and either paste this whole block there, or put this file next to the .ino and add:  #include "gallery_page.h"
-
 static const char HTML_PAGE[] PROGMEM = R"rawhtml(
 <!DOCTYPE html>
 <html lang="en">
