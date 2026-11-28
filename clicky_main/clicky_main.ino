@@ -42,8 +42,8 @@
 
 
 // *** OTA credentials
-#define OTA_USERNAME  "niat"
-#define OTA_PASSWORD  "606027"
+#define OTA_USERNAME  "OTA_USERNAME"
+#define OTA_PASSWORD  "OTA_PASSWORD"
 
 // ===================== CAMERA PINS (AI Thinker) =====================
 #define PWDN_GPIO_NUM     32
@@ -982,10 +982,6 @@ static void recordVideo() {
   Serial.println("AVI file finalised. Restarting.");
   safeRestart();
 }
-
-// ============================================================
-//  WEB: HTML PAGES
-// ============================================================
 
 // ============================================================
 //  WEB: STREAMING HELPERS
