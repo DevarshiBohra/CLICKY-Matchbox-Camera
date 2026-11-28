@@ -52,6 +52,7 @@ CLICKY is a DIY digital camera that captures full-resolution JPEG photos and AVI
 | ------------------ | ------------------------------------------------------------------------------------------------------------- |
 | Live preview       | Real-time viewfinder on a 160×80 TFT display                                                                  |
 | Photo capture      | Full UXGA (1600×1200) JPEG saved to SD card                                                                   |
+| Flash              | The onboard flash LED (GPIO 4) lights up for photos and stays on during video recording                       |
 | Video recording    | QVGA (320×240) video clips saved as AVI (Motion-JPEG) to SD card — no live preview while recording            |
 | Grayscale mode     | Hardware-level B&W toggle, persists across reboots                                                            |
 | WiFi gallery       | Full-screen viewer with swipe and pinch-zoom, in-browser video playback, thumbnails, SD card usage, download and delete |
@@ -77,7 +78,6 @@ CLICKY is a DIY digital camera that captures full-resolution JPEG photos and AVI
 
 **Firmware**
 
-- **No-flash hardware** — all flash-LED code has been removed because GPIO 4 now drives the display clock (see the wiring guide).
 - **Faster photo cycle** — after a photo the board restarts straight into the preview, skips the slow start-up banner and just shows `Saved picN`. The camera settles on elapsed time instead of a fixed number of discarded frames.
 - **Instant file numbering** — both photo and video counters are stored in flash (NVS), so nothing scans the SD card when you capture.
 - **Stability** — task watchdog (auto-reboot on any hang) with a "Recovered after hang" screen showing where it froze, camera init retries with a sensor power-cycle, JPEG validation before saving, checked and verified SD writes, and a "NO SD CARD" screen that waits for you to insert a card.
@@ -115,7 +115,7 @@ The TFT uses SPI. The ESP32-CAM shares SPI pins with the SD card slot, so the CS
 | --------------- | -------------- | ----------------------------- |
 | VCC             | 3.3 V          | Power                         |
 | GND             | GND            | Power                         |
-| SCL (CLK)       | GPIO 4         | SPI clock                     |
+| SCL (CLK)       | GPIO 3 (RX0)   | SPI clock                     |
 | SDA (MOSI)      | GPIO 13        | SPI data                      |
 | RES (RESET)     | GPIO -1        | Display reset                 |
 | DC (A0)         | GPIO 2         | Data/command select           |
@@ -124,9 +124,7 @@ The TFT uses SPI. The ESP32-CAM shares SPI pins with the SD card slot, so the CS
 
 > The pin numbers above must match your `User_Setup.h` file inside the TFT_eSPI library. See the Software Setup section for details.
 
-> GPIO 4 on the ESP32-CAM is connected to the onboard flash LED by default. Since this pin is required for the display clock, the transistor controlling the onboard LED has been removed to free GPIO 4. Refer to the image below. **Because of this, the firmware contains no flash logic at all** — it never drives GPIO 4 as an output.
-
-[<img src="images/ESP32CAM_GPIO4_Transistor.jpg" width="25%">](images/ESP32CAM_GPIO4_Transistor.jpg)
+> GPIO 4 stays connected to the onboard flash LED, so nothing on the board needs to be modified. The firmware turns the flash on while a photo is captured and keeps it on for the whole video recording.
 
 ### Button
 
@@ -135,7 +133,11 @@ The TFT uses SPI. The ESP32-CAM shares SPI pins with the SD card slot, so the CS
 | One leg    | GPIO 33        | Defined as `BUTTON_PIN` in code     |
 | Other leg  | GND            | Internal pull-up is enabled in code |
 
-> GPIO 33 is a free pin, so the serial monitor (GPIO 1 / GPIO 3) stays fully usable for debugging.
+> GPIO 3 (RX0) is used for the display clock, so we cannot use the serial monitor to send commands to the ESP32-CAM. However, we can still receive data from the ESP32-CAM on the serial monitor (GPIO 1 / TX0) for debugging.
+
+The image below shows the place to connect the wire to use GPIO 33 as the button — solder one leg of the button here and the other leg to GND.
+
+[<img src="images/gpio33-button-solder-point.jpg" width="25%">](images/gpio33-button-solder-point.jpg)
 
 ### Power System Wiring
 
@@ -283,7 +285,7 @@ C:\Users\YourName\Documents\Arduino\libraries\TFT_eSPI\
 #define TFT_RST  -1  // Reset
 #define TFT_DC   2   // Data/Command
 #define TFT_MOSI 13  // SPI Data
-#define TFT_SCLK 4   // SPI Clock
+#define TFT_SCLK 3   // SPI Clock
 ```
 
 8. Save the file
@@ -302,6 +304,8 @@ You only need the FTDI adapter for this first flash. After this, everything is w
 | VCC (3.3 V) | 3.3 V         |
 | TX          | GPIO 3 (RX0)  |
 | RX          | GPIO 1 (TX0)  |
+
+> **Display clock shares GPIO 3 with the FTDI TX line.** Disconnect the display's SCL wire from GPIO 3 while flashing over FTDI, and reconnect it afterwards.
 
 To put the ESP32-CAM into flash mode, connect **GPIO 0 to GND** before powering on. You can use a jumper wire. Once flashed, remove that wire and reset the board.
 
@@ -331,7 +335,7 @@ One important thing is that the display has a resolution of 80×160, while the l
 
 ### Taking a photo
 
-Press the button briefly (less than 2 seconds) and release it. The display shows "Capturing...", the board switches the camera to full UXGA (1600×1200), lets the sensor settle for auto exposure / white balance, grabs a frame, checks that the JPEG is complete, writes it to the SD card and verifies the write. It then restarts straight back into the live preview, skipping the start-up banner and briefly showing `Saved picN`.
+Press the button briefly (less than 2 seconds) and release it. The display shows "Capturing...", the board switches the camera to full UXGA (1600×1200), lets the sensor settle for auto exposure / white balance, turns on the flash, grabs a frame, checks that the JPEG is complete, writes it to the SD card and verifies the write. It then restarts straight back into the live preview, skipping the start-up banner and briefly showing `Saved picN`.
 
 The whole cycle, from button press to being back in the live preview, takes approximately 4 seconds.
 
@@ -341,7 +345,7 @@ Photos are saved as `pic1.jpg`, `pic2.jpg`, and so on — see [File naming](#fil
 
 To start recording, quickly double-press the button — release the first press like a normal short press, then press it again within half a second, like a rapid double-click.
 
-The screen switches to a red "REC" indicator along with the current colour/grayscale mode, and there's a short pause before recording actually begins — this is when the camera reinitialises for video and the SD card is mounted.
+The screen switches to a red "REC" indicator along with the current colour/grayscale mode, and there's a short pause before recording actually begins — this is when the camera reinitialises for video and the SD card is mounted. The flash LED stays on for the whole recording.
 
 **There is no live preview while recording.** The TFT display and SD card share the same SPI pins, and video needs continuous, uninterrupted access to the SD card to keep up with incoming frames in real time, so the display just stays on the static REC screen for the whole clip.
 
@@ -622,7 +626,7 @@ Use short jumper wires and make sure all connections are secure. See the note at
 | Preview resolution | QQVGA 160×120 RGB565                                                                                               |
 | Capture resolution | UXGA 1600×1200 JPEG (with PSRAM), SVGA fallback                                                                    |
 | Video resolution   | QVGA 320×240, Motion-JPEG frames in an AVI container, ~20 fps target, 30 minute safety limit                       |
-| Display            | 0.96 inch ST7735 160×128 TFT via SPI (clock on GPIO 4)                                                             |
+| Display            | 0.96 inch ST7735 160×128 TFT via SPI (clock on GPIO 3)                                                             |
 | Storage            | MicroSD via SD_MMC in 1-bit mode (capture, recording and gallery)                                                  |
 | WiFi               | 802.11 b/g/n, AP mode only, power-save off, up to 2 clients                                                        |
 | AP IP address      | 192.168.4.1                                                                                                        |
