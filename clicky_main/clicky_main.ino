@@ -37,10 +37,13 @@
 #include <Preferences.h>
 #include "esp_task_wdt.h"
 #include "esp_system.h"
+#include "gallery_page.h"
+#include "ota_page.h"
+
 
 // *** OTA credentials
-#define OTA_USERNAME  "yourUsername"
-#define OTA_PASSWORD  "yourPassword"
+#define OTA_USERNAME  "niat"
+#define OTA_PASSWORD  "606027"
 
 // ===================== CAMERA PINS (AI Thinker) =====================
 #define PWDN_GPIO_NUM     32
@@ -61,7 +64,7 @@
 #define PCLK_GPIO_NUM     22
 
 // ===================== OTHER PINS =====================
-#define BUTTON_PIN   33               //was 3
+#define BUTTON_PIN   33               //3 for my camera(no flash), 33 for radha jiji camera(flash)
 #define TFT_CS_PIN  12
 
 // ===================== WIFI SETTINGS =====================
@@ -583,6 +586,15 @@ static bool mountSD(bool oneBit) {
   return false;
 }
 
+// 4-bit is ~2x faster for writes; if the card or wiring is flaky, fall back to 1-bit instead of failing.
+/*
+static bool mountSDForWrite() {
+  if (mountSD(false)) { Serial.println("SD mounted (4-bit)."); return true; }
+  Serial.println("4-bit mount failed — trying 1-bit.");
+  if (mountSD(true))  { Serial.println("SD mounted (1-bit fallback)."); return true; }
+  return false;
+}
+*/
 
 static bool mountSDForWrite() {
   if (mountSD(true)) { Serial.println("SD mounted (1-bit)."); return true; }
@@ -974,336 +986,6 @@ static void recordVideo() {
 // ============================================================
 //  WEB: HTML PAGES
 // ============================================================
-static const char HTML_PAGE[] PROGMEM = R"rawhtml(
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CLICKY Gallery</title>
-<style>
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:system-ui,sans-serif;background:#111;color:#eee;padding:16px;padding-bottom:72px}
-  h1{font-size:1.3rem;margin-bottom:4px;color:#fff}
-  .sub{font-size:.8rem;color:#888;margin-bottom:8px}
-  .tagline{font-size:.8rem;color:#6366f1;font-style:italic;margin-bottom:16px;letter-spacing:.03em}
-  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
-  button{padding:8px 16px;border:none;border-radius:8px;cursor:pointer;font-size:.85rem;font-weight:600}
-  .btn-dl{background:#2563eb;color:#fff}
-  .btn-del{background:#dc2626;color:#fff}
-  .btn-stop{background:#374151;color:#eee}
-  .btn-all{background:#7c3aed;color:#fff}
-  button:disabled{opacity:.4;cursor:not-allowed}
-  .sel-count{font-size:.85rem;color:#aaa;margin-left:4px}
-  .zip-progress{display:none;margin:-4px 0 16px 0;background:#1e1e1e;border:1px solid #2d3748;border-radius:8px;padding:10px 12px}
-  .zip-progress.active{display:block}
-  .zip-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-  .zip-label{font-size:.8rem;color:#ddd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .zip-percent{font-size:.8rem;color:#93c5fd;font-weight:700;min-width:42px;text-align:right}
-  .zip-track{height:8px;background:#111827;border-radius:999px;overflow:hidden}
-  .zip-bar{height:100%;width:0;background:#2563eb;border-radius:999px;transition:width .2s ease}
-  .zip-progress.indeterminate .zip-bar{width:45%;animation:zipmove 1.1s ease-in-out infinite}
-  @keyframes zipmove{0%{transform:translateX(-110%)}100%{transform:translateX(240%)}}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
-  .card{background:#1e1e1e;border-radius:10px;overflow:hidden;cursor:pointer;transition:outline .1s;display:block}
-  .card:has(input:checked){outline:3px solid #2563eb}
-  .box{position:relative;width:100%;aspect-ratio:4/3;background:#2a2a2a;overflow:hidden}
-  .box img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .25s}
-  .box img.ok{opacity:1}
-  .box .ph{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:.7rem;color:#777;text-align:center;padding:6px}
-  .card.failed .box img{display:none}
-  .card.failed .box .ph{display:flex}
-  .box.vid{display:flex;flex-direction:column;align-items:center;justify-content:center;background:#221a33}
-  .vicon{font-size:2rem;line-height:1}
-  .vtxt{font-size:.7rem;letter-spacing:.15em;color:#a78bfa;margin-top:6px}
-  .card-footer{display:flex;align-items:center;gap:6px;padding:6px 8px}
-  .card-footer input{width:16px;height:16px;accent-color:#2563eb;flex-shrink:0}
-  .fname{font-size:.75rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ccc;flex:1;min-width:0}
-  .badge{font-size:.65rem;background:#7c3aed;color:#fff;border-radius:4px;padding:1px 5px;flex-shrink:0}
-  .empty{color:#666;text-align:center;padding:40px;grid-column:1/-1}
-  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#22c55e;color:#fff;
-         padding:10px 20px;border-radius:10px;font-weight:600;opacity:0;transition:opacity .4s;pointer-events:none;z-index:1001;
-         max-width:90vw;text-align:center}
-  .toast.show{opacity:1}
-  .credit{position:fixed;bottom:16px;left:16px;font-size:.75rem;color:#bbb;line-height:1.5;pointer-events:none;
-          background:rgba(0,0,0,.65);padding:6px 10px;border-radius:8px;z-index:1000;backdrop-filter:blur(3px)}
-  @media(prefers-color-scheme:light){
-    body{background:#f3f4f6;color:#111}
-    .card{background:#fff}.fname{color:#444}.empty{color:#999}
-    .btn-stop{background:#e5e7eb;color:#333}
-    .box{background:#e5e7eb}.box.vid{background:#ede9fe}
-    .zip-progress{background:#fff;border-color:#e5e7eb}
-    .zip-label{color:#333}.zip-track{background:#e5e7eb}
-    .credit{color:#444;background:rgba(255,255,255,.8)}
-  }
-</style>
-</head>
-<body>
-<h1>CLICKY Gallery</h1>
-<p class="sub" id="sub">Loading...</p>
-<p class="tagline">A photo is forever, diamonds ke advertisment se churai hue line</p>
-<div class="toolbar">
-  <button class="btn-dl"  id="btn-dl"  onclick="downloadSelected()" disabled>Download selected</button>
-  <button class="btn-del" id="btn-del" onclick="deleteSelected()"   disabled>Delete selected</button>
-  <button class="btn-all" id="btn-selall" onclick="toggleSelectAll()">Select all</button>
-  <button class="btn-stop" onclick="stopWifi()">Stop WiFi</button>
-  <span class="sel-count" id="sel-count"></span>
-</div>
-<div class="zip-progress" id="zip-progress">
-  <div class="zip-row">
-    <span class="zip-label" id="zip-label">Preparing ZIP...</span>
-    <span class="zip-percent" id="zip-percent"></span>
-  </div>
-  <div class="zip-track"><div class="zip-bar" id="zip-bar"></div></div>
-</div>
-<div class="grid" id="grid"></div>
-<div class="toast" id="toast"></div>
-<div class="credit">Made by:<br>Devarshi Bohra</div>
-<script>
-let files=[],queue=[],active=0,paused=false,zipBusy=false;
-const MAXPAR=3;                       // the board serves one request at a time; keep the queue short
-const $=id=>document.getElementById(id);
-const enc=encodeURIComponent;
-const base=f=>f.substring(f.lastIndexOf('/')+1);
-const isVideo=f=>/\.avi$/i.test(f);
-const num=f=>{const m=base(f).match(/(\d+)/);return m?parseInt(m[1],10):0;};
-const esc=s=>s.replace(/[&<>\x22\x27]/g,c=>'&#'+c.charCodeAt(0)+';');
-
-const io=new IntersectionObserver(es=>{
-  es.forEach(e=>{if(e.isIntersecting){io.unobserve(e.target);queue.push(e.target);}});
-  pump();
-},{rootMargin:'300px'});
-function pump(){
-  while(!paused&&active<MAXPAR&&queue.length){
-    const img=queue.shift();active++;
-    img.onload=()=>{img.classList.add('ok');active--;pump();};
-    img.onerror=()=>{active--;if(!img.dataset.retry){img.dataset.retry='1';setTimeout(()=>{queue.push(img);pump();},1500);}else{img.closest('.card').classList.add('failed');}pump();};
-    img.src=img.dataset.src;
-  }
-}
-
-async function load(){
-  try{
-    const r=await fetch('/list',{cache:'no-store'});
-    const j=await r.json();
-    files=j.f;
-  }catch(e){files=[];toast('Could not load file list','#ef4444');}
-  files.sort((a,b)=>{const va=isVideo(a),vb=isVideo(b);if(va!==vb)return va?1:-1;return num(b)-num(a);});
-  render();
-}
-
-function render(){
-  queue=[];
-  const photos=files.filter(f=>!isVideo(f)).length,videos=files.length-photos;
-  $('sub').textContent=files.length?(photos+' photo'+(photos!==1?'s':'')+' \u00b7 '+videos+' video'+(videos!==1?'s':'')):'SD card has no photos or videos';
-  const grid=$('grid');
-  if(!files.length){grid.innerHTML='<p class="empty">No files found.</p>';updateToolbar();return;}
-  grid.innerHTML=files.map(f=>{
-    const b=esc(base(f)),v=esc(f),q=enc(f);
-    if(isVideo(f)){
-      return `<label class="card"><div class="box vid"><div class="vicon">&#127916;</div><div class="vtxt">VIDEO</div></div>
-        <div class="card-footer"><input type="checkbox" value="${v}" onchange="updateToolbar()"><span class="badge">VID</span><span class="fname">${b}</span></div></label>`;
-    }
-    return `<label class="card"><div class="box"><img data-src="/download?f=${q}" alt="${b}"><span class="ph">Could not load<br>image</span></div>
-      <div class="card-footer"><input type="checkbox" value="${v}" onchange="updateToolbar()"><span class="fname">${b}</span></div></label>`;
-  }).join('');
-  grid.querySelectorAll('img[data-src]').forEach(i=>io.observe(i));
-  updateToolbar();
-}
-
-function selected(){return[...document.querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);}
-function updateToolbar(){
-  const s=selected();const any=s.length>0;
-  $('btn-dl').disabled=!any||zipBusy;
-  $('btn-del').disabled=!any||zipBusy;
-  $('sel-count').textContent=any?s.length+' selected':'';
-  const boxes=[...document.querySelectorAll('input[type=checkbox]')];
-  const btnSel=$('btn-selall');
-  if(btnSel) btnSel.textContent=(boxes.length>0&&boxes.every(c=>c.checked))?'Deselect all':'Select all';
-}
-function toggleSelectAll(){
-  const boxes=[...document.querySelectorAll('input[type=checkbox]')];
-  if(!boxes.length)return;
-  const allChecked=boxes.every(c=>c.checked);
-  boxes.forEach(c=>c.checked=!allChecked);
-  updateToolbar();
-}
-function toast(msg,color='#22c55e'){
-  const el=$('toast');
-  el.textContent=msg;el.style.background=color;
-  el.classList.add('show');setTimeout(()=>el.classList.remove('show'),3500);
-}
-function isIOS(){return/iPad|iPhone|iPod/.test(navigator.userAgent)&&!window.MSStream;}
-function setZipProgress(show,label,pct){
-  const wrap=$('zip-progress'),bar=$('zip-bar'),txt=$('zip-label'),num=$('zip-percent');
-  if(!wrap)return;
-  wrap.classList.toggle('active',!!show);
-  wrap.classList.toggle('indeterminate',show&&pct==null);
-  if(label)txt.textContent=label;
-  if(pct==null){
-    num.textContent='';
-    bar.style.width='0%';
-  }else{
-    const p=Math.max(0,Math.min(100,Math.round(pct)));
-    num.textContent=p+'%';
-    bar.style.width=p+'%';
-  }
-}
-function triggerBlobDownload(blob,name){
-  const url=URL.createObjectURL(blob);
-  const a=document.createElement('a');a.href=url;a.download=name;
-  document.body.appendChild(a);a.click();a.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),2000);
-}
-
-async function downloadSelected(){
-  const sel=selected();if(!sel.length)return;
-  if(zipBusy)return;
-  if(sel.length===1){                               // one file: plain download
-    const url='/download?f='+enc(sel[0]);
-    if(isIOS()){window.open(url,'_blank');}
-    else{const a=document.createElement('a');a.href=url;a.download=base(sel[0]);document.body.appendChild(a);a.click();a.remove();}
-    return;
-  }
-  
-  zipBusy=true;updateToolbar();
-  paused=true;queue=[];                             // stop image requests while the ZIP streams
-  setZipProgress(true,'Preparing ZIP...',null);
-  toast('Preparing '+sel.length+' files as one ZIP. Keep this page open.','#2563eb');
-  try{
-    const body=new URLSearchParams();sel.forEach(f=>body.append('files',f));
-    const r=await fetch('/zip',{method:'POST',body});
-    if(!r.ok)throw new Error('ZIP failed');
-    const ct=(r.headers.get('content-type')||'').toLowerCase();
-    if(!ct.includes('zip'))throw new Error('Unexpected response');
-    const total=parseInt(r.headers.get('content-length')||'0',10);
-    let blob;
-    if(r.body&&r.body.getReader){
-      const reader=r.body.getReader(),chunks=[];let received=0;
-      while(true){
-        const {done,value}=await reader.read();
-        if(done)break;
-        chunks.push(value);received+=value.length;
-        if(total>0){
-          const pct=Math.min(99,Math.round(received*100/total));
-          setZipProgress(true,'Downloading ZIP...',pct);
-        }else{
-          setZipProgress(true,'Downloading ZIP...',null);
-        }
-      }
-      setZipProgress(true,'ZIP ready',100);
-      blob=new Blob(chunks,{type:'application/zip'});
-    }else{
-      setZipProgress(true,'Downloading ZIP...',null);
-      blob=await r.blob();
-      setZipProgress(true,'ZIP ready',100);
-    }
-    triggerBlobDownload(blob,'clicky.zip');
-    toast('ZIP ready');
-  }catch(e){
-    setZipProgress(true,'ZIP download failed',0);
-    toast('ZIP download failed; try selecting fewer files','#ef4444');
-  }finally{
-    setTimeout(()=>setZipProgress(false,'',0),1800);
-    zipBusy=false;updateToolbar();
-    paused=false;
-  }
-}
-
-async function deleteSelected(){
-  const sel=selected();if(!sel.length)return;
-  if(!confirm('Delete '+sel.length+' file(s)?'))return;
-  const body=new URLSearchParams();sel.forEach(f=>body.append('files',f));
-  try{
-    const r=await fetch('/delete',{method:'POST',body});
-    const j=await r.json();toast('Deleted '+j.deleted+' file(s)');
-  }catch(e){toast('Delete failed','#ef4444');}
-  await load();
-}
-async function stopWifi(){
-  if(!confirm('Stop WiFi and return to camera mode?'))return;
-  toast('Restarting...','#6366f1');
-  await fetch('/stop',{method:'POST'}).catch(()=>{});
-}
-load();
-</script>
-</body>
-</html>
-)rawhtml";
-
-static const char OTA_PAGE[] PROGMEM = R"rawhtml(
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CLICKY — Firmware Update</title>
-<style>
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:system-ui,sans-serif;background:#111;color:#eee;
-       display:flex;flex-direction:column;align-items:center;
-       justify-content:center;min-height:100vh;padding:24px}
-  .card{background:#1e1e1e;border-radius:16px;padding:32px;width:100%;max-width:400px;text-align:center}
-  h1{font-size:1.2rem;margin-bottom:4px;color:#fff}
-  .sub{font-size:.8rem;color:#666;margin-bottom:24px}
-  .drop{border:2px dashed #374151;border-radius:12px;padding:32px 16px;
-        cursor:pointer;transition:border-color .2s;margin-bottom:16px}
-  .drop:hover,.drop.over{border-color:#6366f1}
-  .drop input{display:none}
-  .drop-icon{font-size:2rem;margin-bottom:8px}
-  .drop-label{font-size:.85rem;color:#9ca3af}
-  .fname{font-size:.8rem;color:#6366f1;margin-top:6px;min-height:18px}
-  button{width:100%;padding:12px;border:none;border-radius:10px;
-         background:#6366f1;color:#fff;font-size:.95rem;font-weight:600;
-         cursor:pointer;transition:opacity .2s}
-  button:disabled{opacity:.4;cursor:not-allowed}
-  .bar-wrap{background:#374151;border-radius:8px;height:8px;overflow:hidden;margin-top:16px;display:none}
-  .bar{height:100%;background:#6366f1;width:0%;transition:width .2s}
-  .status{margin-top:12px;font-size:.85rem;color:#9ca3af;min-height:20px}
-  .ok{color:#22c55e}.err{color:#ef4444}
-</style>
-</head>
-<body>
-<div class="card">
-  <h1>Firmware Update</h1>
-  <p class="sub">CLICKY — OTA</p>
-  <div class="drop" id="drop" onclick="document.getElementById('fw').click()">
-    <div class="drop-icon">📦</div>
-    <div class="drop-label">Click or drag a .bin file here</div>
-    <div class="fname" id="fname"></div>
-    <input type="file" id="fw" accept=".bin">
-  </div>
-  <button id="btn" disabled onclick="upload()">Flash firmware</button>
-  <div class="bar-wrap" id="bar-wrap"><div class="bar" id="bar"></div></div>
-  <div class="status" id="status"></div>
-</div>
-<script>
-const drop=document.getElementById('drop');
-const fw=document.getElementById('fw');
-const btn=document.getElementById('btn');
-drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over')});
-drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
-drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');if(e.dataTransfer.files[0]){fw.files=e.dataTransfer.files;onFile();}});
-fw.addEventListener('change',onFile);
-function onFile(){if(!fw.files[0])return;document.getElementById('fname').textContent=fw.files[0].name;btn.disabled=false;}
-function upload(){
-  const file=fw.files[0];if(!file)return;
-  btn.disabled=true;
-  const wrap=document.getElementById('bar-wrap');
-  const bar=document.getElementById('bar');
-  const st=document.getElementById('status');
-  wrap.style.display='block';st.textContent='Uploading...';
-  const xhr=new XMLHttpRequest();
-  xhr.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);bar.style.width=p+'%';st.textContent='Uploading: '+p+'%';}};
-  xhr.onload=()=>{if(xhr.status===200){st.innerHTML='<span class="ok">✓ Done — board is restarting</span>';}else{st.innerHTML='<span class="err">✗ Upload failed ('+xhr.status+')</span>';btn.disabled=false;}};
-  xhr.onerror=()=>{st.innerHTML='<span class="err">✗ Network error</span>';btn.disabled=false;};
-  const fd=new FormData();fd.append('firmware',file);
-  xhr.open('POST','/update');xhr.send(fd);
-}
-</script>
-</body>
-</html>
-)rawhtml";
 
 // ============================================================
 //  WEB: STREAMING HELPERS
@@ -1630,6 +1312,16 @@ static void stopWifiMode() {
   safeRestart();
 }
 
+static void handleInfo() {
+  wdtFeed();
+  unsigned long long total = (unsigned long long)SD_MMC.totalBytes();
+  unsigned long long used  = (unsigned long long)SD_MMC.usedBytes();
+  char buf[80];
+  snprintf(buf, sizeof(buf), "{\"total\":%llu,\"used\":%llu}", total, used);
+  server.sendHeader("Cache-Control", "no-cache");
+  server.send(200, "application/json", buf);
+}
+
 static void handleStop() {
   server.send(200, "text/plain", "Restarting...");
   delay(300);
@@ -1737,6 +1429,7 @@ static void startWifiMode() {
   server.on("/deleteall", HTTP_POST, handleDeleteAll);
   server.on("/stop",      HTTP_POST, handleStop);
   server.on("/update",    HTTP_GET,  handleOTAPage);
+  server.on("/info",      HTTP_GET,  handleInfo);
   server.onNotFound(handleNotFound);
   handleOTAUpload();
 
