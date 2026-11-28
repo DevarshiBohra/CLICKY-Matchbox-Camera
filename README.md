@@ -126,7 +126,7 @@ The TFT uses SPI. The ESP32-CAM shares SPI pins with the SD card slot, so the CS
 
 > GPIO 4 on the ESP32-CAM is connected to the onboard flash LED by default. Since this pin is required for the display clock, the transistor controlling the onboard LED has been removed to free GPIO 4. Refer to the image below. **Because of this, the firmware contains no flash logic at all** — it never drives GPIO 4 as an output.
 
-[<img src="images/ESP32CAM_GPIO4_Transistor.jpg" width="60%">](images/ESP32CAM_GPIO4_Transistor.jpg)
+[<img src="images/ESP32CAM_GPIO4_Transistor.jpg" width="35%">](images/ESP32CAM_GPIO4_Transistor.jpg)
 
 ### Button
 
